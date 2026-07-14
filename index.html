@@ -1,0 +1,565 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Super Mario Bros - Game HTML</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+        body {
+            background: #0a0a2a;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            font-family: 'Courier New', monospace;
+            touch-action: none;
+        }
+        .game-wrapper {
+            background: #1a1a4a;
+            padding: 20px 20px 25px;
+            border-radius: 32px;
+            box-shadow: 0 20px 30px rgba(0,0,0,0.8), inset 0 0 0 2px #4a6aff;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        canvas {
+            display: block;
+            width: 100%;
+            max-width: 800px;
+            height: auto;
+            aspect-ratio: 800 / 450;
+            background: #6b8cff;
+            border-radius: 20px;
+            box-shadow: inset 0 -6px 0 #2a3a7a, 0 10px 20px rgba(0,0,0,0.6);
+            image-rendering: pixelated;
+            touch-action: none;
+            cursor: pointer;
+        }
+        .ui-bar {
+            display: flex;
+            justify-content: space-between;
+            width: 100%;
+            max-width: 800px;
+            margin-top: 16px;
+            padding: 0 8px;
+            color: #ffd966;
+            text-shadow: 0 2px 0 #7a4a1a;
+            font-size: 1.3rem;
+            font-weight: bold;
+            letter-spacing: 1px;
+            flex-wrap: wrap;
+            gap: 8px 16px;
+        }
+        .ui-bar span {
+            background: #1f1f4a;
+            padding: 6px 18px;
+            border-radius: 60px;
+            box-shadow: inset 0 -4px 0 #3a3a6a, 0 4px 0 #0a0a1a;
+            border: 1px solid #6a7aff;
+        }
+        .controls {
+            display: flex;
+            gap: 16px;
+            margin-top: 12px;
+            flex-wrap: wrap;
+            justify-content: center;
+        }
+        .ctrl-btn {
+            background: #2a2a6a;
+            border: none;
+            border-radius: 60px;
+            padding: 12px 28px;
+            font-size: 1.6rem;
+            font-weight: bold;
+            color: #ffecb3;
+            box-shadow: 0 8px 0 #0f0f2a, 0 10px 20px rgba(0,0,0,0.4);
+            transition: 0.07s ease;
+            touch-action: manipulation;
+            cursor: pointer;
+            border: 1px solid #5a7aff;
+            min-width: 80px;
+            text-shadow: 0 2px 0 #222;
+        }
+        .ctrl-btn:active {
+            transform: translateY(6px);
+            box-shadow: 0 2px 0 #0f0f2a;
+        }
+        .ctrl-btn.reset-btn {
+            background: #7a2a2a;
+            border-color: #ff5a5a;
+            color: #ffe0b0;
+        }
+        @media (max-width: 600px) {
+            .ui-bar { font-size: 1rem; }
+            .ctrl-btn { padding: 10px 18px; font-size: 1.3rem; min-width: 60px; }
+        }
+    </style>
+</head>
+<body>
+<div class="game-wrapper">
+    <canvas id="gameCanvas" width="800" height="450"></canvas>
+    <div class="ui-bar">
+        <span>🪙 <span id="coinDisplay">0</span></span>
+        <span>⭐ <span id="scoreDisplay">0</span></span>
+        <span>❤️ <span id="lifeDisplay">3</span></span>
+    </div>
+    <div class="controls">
+        <button class="ctrl-btn" id="leftBtn">◀ KIRI</button>
+        <button class="ctrl-btn" id="rightBtn">KANAN ▶</button>
+        <button class="ctrl-btn" id="jumpBtn">▲ LONCAT</button>
+        <button class="ctrl-btn reset-btn" id="resetBtn">⟲ RESET</button>
+    </div>
+</div>
+<script>
+    (function(){
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const coinSpan = document.getElementById('coinDisplay');
+        const scoreSpan = document.getElementById('scoreDisplay');
+        const lifeSpan = document.getElementById('lifeDisplay');
+
+        // Ukuran canvas tetap 800x450
+        const W = 800, H = 450;
+        const GRAVITY = 0.5;
+        const JUMP_FORCE = -10;
+        const MOVE_SPEED = 4.5;
+        const GROUND_Y = 390;    // posisi Y lantai (atas tanah)
+
+        // --- State game ---
+        let player = {
+            x: 60, y: GROUND_Y - 32,
+            w: 28, h: 32,
+            vx: 0, vy: 0,
+            onGround: false,
+            facing: 1  // 1 kanan, -1 kiri
+        };
+
+        let coins = [];
+        let enemies = [];
+        let platforms = [];
+        let gameOver = false;
+        let win = false;
+        let score = 0;
+        let life = 3;
+        let coinCount = 0;
+
+        // Kontrol keyboard
+        const keys = { left: false, right: false, jump: false };
+        let jumpPressed = false;
+
+        // ---- inisialisasi level ----
+        function initLevel() {
+            // Player
+            player.x = 60;
+            player.y = GROUND_Y - player.h;
+            player.vx = 0;
+            player.vy = 0;
+            player.onGround = false;
+            player.facing = 1;
+            gameOver = false;
+            win = false;
+            score = 0;
+            life = 3;
+            coinCount = 0;
+            updateUI();
+
+            // Koin
+            coins = [
+                { x: 160, y: GROUND_Y - 50, w: 18, h: 18, collected: false },
+                { x: 280, y: GROUND_Y - 90, w: 18, h: 18, collected: false },
+                { x: 400, y: GROUND_Y - 50, w: 18, h: 18, collected: false },
+                { x: 530, y: GROUND_Y - 110, w: 18, h: 18, collected: false },
+                { x: 660, y: GROUND_Y - 50, w: 18, h: 18, collected: false },
+                { x: 740, y: GROUND_Y - 90, w: 18, h: 18, collected: false },
+            ];
+
+            // Musuh (bergerak horizontal)
+            enemies = [
+                { x: 200, y: GROUND_Y - 28, w: 28, h: 28, vx: 1.2, minX: 150, maxX: 340, alive: true },
+                { x: 470, y: GROUND_Y - 28, w: 28, h: 28, vx: -1.5, minX: 400, maxX: 600, alive: true },
+                { x: 690, y: GROUND_Y - 28, w: 28, h: 28, vx: 1.0, minX: 620, maxX: 770, alive: true },
+            ];
+
+            // Platform (x, y, lebar, tinggi)
+            platforms = [
+                { x: 120, y: GROUND_Y - 70, w: 80, h: 16 },
+                { x: 250, y: GROUND_Y - 130, w: 70, h: 16 },
+                { x: 370, y: GROUND_Y - 70, w: 80, h: 16 },
+                { x: 500, y: GROUND_Y - 140, w: 70, h: 16 },
+                { x: 620, y: GROUND_Y - 70, w: 80, h: 16 },
+            ];
+        }
+
+        // ---- UI ----
+        function updateUI() {
+            coinSpan.textContent = coinCount;
+            scoreSpan.textContent = score;
+            lifeSpan.textContent = life;
+        }
+
+        // ---- Collision & logika ----
+        function rectCollide(r1, r2) {
+            return r1.x < r2.x + r2.w && r1.x + r1.w > r2.x &&
+                   r1.y < r2.y + r2.h && r1.y + r1.h > r2.y;
+        }
+
+        function updateGame() {
+            if (gameOver || win) return;
+
+            // ----- Gerakan pemain -----
+            let moveX = 0;
+            if (keys.left) moveX = -1;
+            if (keys.right) moveX = 1;
+
+            if (moveX !== 0) player.facing = moveX;
+            player.vx = moveX * MOVE_SPEED;
+
+            // Lompat
+            if ((keys.jump || jumpPressed) && player.onGround) {
+                player.vy = JUMP_FORCE;
+                player.onGround = false;
+                jumpPressed = false;
+            }
+
+            // Gravitasi
+            player.vy += GRAVITY;
+            if (player.vy > 12) player.vy = 12;
+
+            // --- Gerakan horizontal + collision dengan platform & dinding ---
+            player.x += player.vx;
+            if (player.x < 0) player.x = 0;
+            if (player.x + player.w > W) player.x = W - player.w;
+
+            // --- Gerakan vertikal + collision ---
+            player.y += player.vy;
+
+            // Cek collision dengan platform (termasuk tanah virtual)
+            let onPlatform = false;
+
+            // Pertama, cek tanah (GROUND_Y)
+            if (player.y + player.h >= GROUND_Y) {
+                player.y = GROUND_Y - player.h;
+                player.vy = 0;
+                onPlatform = true;
+            }
+
+            // Cek platform
+            for (let p of platforms) {
+                if (rectCollide(player, p)) {
+                    // dari atas
+                    if (player.vy >= 0 && player.y + player.h - player.vy <= p.y + 6) {
+                        player.y = p.y - player.h;
+                        player.vy = 0;
+                        onPlatform = true;
+                    } 
+                    // dari bawah (headbutt)
+                    else if (player.vy < 0 && player.y - player.vy >= p.y + p.h - 6) {
+                        player.y = p.y + p.h;
+                        player.vy = 1;
+                    }
+                    // samping (horizontal)
+                    else {
+                        if (player.vx > 0 && player.x + player.w - player.vx <= p.x + 4) {
+                            player.x = p.x - player.w;
+                        } else if (player.vx < 0 && player.x - player.vx >= p.x + p.w - 4) {
+                            player.x = p.x + p.w;
+                        }
+                    }
+                }
+            }
+
+            player.onGround = onPlatform;
+
+            // ---- Koin ----
+            for (let coin of coins) {
+                if (coin.collected) continue;
+                if (rectCollide(player, coin)) {
+                    coin.collected = true;
+                    coinCount++;
+                    score += 50;
+                    updateUI();
+                }
+            }
+
+            // ---- Musuh ----
+            for (let enemy of enemies) {
+                if (!enemy.alive) continue;
+
+                // Gerak musuh
+                enemy.x += enemy.vx;
+                if (enemy.x <= enemy.minX || enemy.x + enemy.w >= enemy.maxX) {
+                    enemy.vx *= -1;
+                }
+
+                // Collision dengan player
+                if (rectCollide(player, enemy)) {
+                    // apakah player jatuh dari atas? (stomp)
+                    if (player.vy > 0 && player.y + player.h - player.vy <= enemy.y + 12) {
+                        // stomp musuh
+                        enemy.alive = false;
+                        player.vy = -6; // pantul
+                        score += 100;
+                        updateUI();
+                    } else {
+                        // player kena musuh => mati
+                        playerDie();
+                        return; // skip update lebih lanjut
+                    }
+                }
+            }
+
+            // ---- Cek menang (semua koin terkumpul) ----
+            let allCollected = coins.every(c => c.collected);
+            if (allCollected && !gameOver && !win) {
+                win = true;
+                score += 500;
+                updateUI();
+            }
+
+            // ---- Jatuh ke jurang ----
+            if (player.y > H + 50) {
+                playerDie();
+            }
+
+            // update UI (score berubah)
+            updateUI();
+        }
+
+        function playerDie() {
+            life--;
+            updateUI();
+            if (life <= 0) {
+                gameOver = true;
+                life = 0;
+                updateUI();
+            } else {
+                // respawn di awal
+                player.x = 60;
+                player.y = GROUND_Y - player.h;
+                player.vx = 0;
+                player.vy = 0;
+                player.onGround = false;
+                // musuh dan koin tidak direset biar tetap progres
+                // tapi kita set ulang posisi player aman
+                // juga reset enemy yang mati? biarkan mati agar fair
+                // tapi kalau ingin lebih fair, kita respawn enemy yang mati? 
+                // Lebih baik tetap mati agar tidak terlalu susah
+            }
+        }
+
+        // ---- Gambar ----
+        function draw() {
+            ctx.clearRect(0, 0, W, H);
+
+            // Langit gradasi
+            let grad = ctx.createLinearGradient(0, 0, 0, H);
+            grad.addColorStop(0, '#4a7aff');
+            grad.addColorStop(1, '#8ab0ff');
+            ctx.fillStyle = grad;
+            ctx.fillRect(0, 0, W, H);
+
+            // Awan dekorasi
+            ctx.fillStyle = 'rgba(255,255,255,0.3)';
+            for (let i=0; i<6; i++) {
+                let ax = 60 + i*130 + (i%2)*40;
+                let ay = 40 + (i%3)*20;
+                ctx.beginPath();
+                ctx.arc(ax, ay, 30, 0, Math.PI*2);
+                ctx.arc(ax+35, ay-10, 28, 0, Math.PI*2);
+                ctx.arc(ax+70, ay, 30, 0, Math.PI*2);
+                ctx.fill();
+            }
+
+            // Tanah
+            ctx.fillStyle = '#5d8a3c';
+            ctx.fillRect(0, GROUND_Y, W, H - GROUND_Y);
+            ctx.fillStyle = '#3d6a2a';
+            ctx.fillRect(0, GROUND_Y, W, 10);
+            // Rumput
+            ctx.fillStyle = '#7fb85a';
+            for (let i=0; i<W; i+=14) {
+                ctx.fillRect(i, GROUND_Y-4, 6, 8);
+            }
+
+            // Platform
+            ctx.fillStyle = '#8b6b4a';
+            ctx.shadowColor = '#3a2a1a';
+            ctx.shadowBlur = 8;
+            for (let p of platforms) {
+                ctx.fillStyle = '#a77b55';
+                ctx.fillRect(p.x, p.y, p.w, p.h);
+                ctx.fillStyle = '#c99a6e';
+                ctx.fillRect(p.x+4, p.y-3, p.w-8, 6);
+            }
+            ctx.shadowBlur = 0;
+
+            // Koin
+            for (let coin of coins) {
+                if (coin.collected) continue;
+                ctx.fillStyle = '#f5c542';
+                ctx.shadowColor = '#f0b000';
+                ctx.shadowBlur = 14;
+                ctx.beginPath();
+                ctx.arc(coin.x + coin.w/2, coin.y + coin.h/2, coin.w/2, 0, Math.PI*2);
+                ctx.fill();
+                ctx.fillStyle = '#fada6a';
+                ctx.beginPath();
+                ctx.arc(coin.x + coin.w/2 - 2, coin.y + coin.h/2 - 3, 5, 0, Math.PI*2);
+                ctx.fill();
+                ctx.shadowBlur = 0;
+            }
+
+            // Musuh (koopa)
+            for (let enemy of enemies) {
+                if (!enemy.alive) continue;
+                ctx.fillStyle = '#b53b2a';
+                ctx.shadowColor = '#6a1a1a';
+                ctx.shadowBlur = 8;
+                ctx.fillRect(enemy.x, enemy.y, enemy.w, enemy.h);
+                ctx.fillStyle = '#d45a3a';
+                ctx.fillRect(enemy.x+4, enemy.y-4, 6, 6);
+                ctx.fillRect(enemy.x+enemy.w-10, enemy.y-4, 6, 6);
+                ctx.fillStyle = '#f0c0a0';
+                ctx.fillRect(enemy.x+4, enemy.y+6, 6, 8);
+                ctx.fillRect(enemy.x+enemy.w-10, enemy.y+6, 6, 8);
+                ctx.shadowBlur = 0;
+            }
+
+            // Player (Mario)
+            ctx.shadowColor = '#1a1a4a';
+            ctx.shadowBlur = 12;
+            // body
+            ctx.fillStyle = '#e03030';
+            ctx.fillRect(player.x, player.y, player.w, player.h);
+            // overalls
+            ctx.fillStyle = '#1a5ad0';
+            ctx.fillRect(player.x+2, player.y+14, 8, 16);
+            ctx.fillRect(player.x+18, player.y+14, 8, 16);
+            // head
+            ctx.fillStyle = '#f5c8a0';
+            ctx.fillRect(player.x+4, player.y-4, 20, 12);
+            // topi
+            ctx.fillStyle = '#d02020';
+            ctx.fillRect(player.x+2, player.y-10, 24, 8);
+            ctx.fillRect(player.x-2, player.y-6, 8, 6);
+            // mata
+            ctx.fillStyle = '#1a1a1a';
+            if (player.facing > 0) {
+                ctx.fillRect(player.x+18, player.y-2, 4, 4);
+            } else {
+                ctx.fillRect(player.x+6, player.y-2, 4, 4);
+            }
+            ctx.shadowBlur = 0;
+
+            // Game over / Win
+            ctx.font = 'bold 48px "Courier New", monospace';
+            ctx.textAlign = 'center';
+            ctx.shadowColor = '#000';
+            ctx.shadowBlur = 16;
+            if (gameOver) {
+                ctx.fillStyle = '#ff3a3a';
+                ctx.fillText('GAME OVER', W/2, 180);
+            } else if (win) {
+                ctx.fillStyle = '#f5d742';
+                ctx.fillText('🏆 YOU WIN!', W/2, 180);
+            }
+            ctx.shadowBlur = 0;
+        }
+
+        // ---- Loop ----
+        function gameLoop() {
+            updateGame();
+            draw();
+            requestAnimationFrame(gameLoop);
+        }
+
+        // ---- Event ----
+        function setupControls() {
+            // Keyboard
+            document.addEventListener('keydown', (e) => {
+                const key = e.key;
+                if (key === 'ArrowLeft' || key === 'Left' || key === 'a' || key === 'A') {
+                    keys.left = true;
+                    e.preventDefault();
+                }
+                if (key === 'ArrowRight' || key === 'Right' || key === 'd' || key === 'D') {
+                    keys.right = true;
+                    e.preventDefault();
+                }
+                if (key === 'ArrowUp' || key === 'Up' || key === 'w' || key === 'W' || key === ' ') {
+                    keys.jump = true;
+                    jumpPressed = true;
+                    e.preventDefault();
+                }
+                if (key === 'r' || key === 'R') {
+                    initLevel();
+                    e.preventDefault();
+                }
+            });
+            document.addEventListener('keyup', (e) => {
+                const key = e.key;
+                if (key === 'ArrowLeft' || key === 'Left' || key === 'a' || key === 'A') {
+                    keys.left = false;
+                    e.preventDefault();
+                }
+                if (key === 'ArrowRight' || key === 'Right' || key === 'd' || key === 'D') {
+                    keys.right = false;
+                    e.preventDefault();
+                }
+                if (key === 'ArrowUp' || key === 'Up' || key === 'w' || key === 'W' || key === ' ') {
+                    keys.jump = false;
+                    e.preventDefault();
+                }
+            });
+
+            // Tombol sentuh / mouse
+            const leftBtn = document.getElementById('leftBtn');
+            const rightBtn = document.getElementById('rightBtn');
+            const jumpBtn = document.getElementById('jumpBtn');
+            const resetBtn = document.getElementById('resetBtn');
+
+            function attachTouchButton(btn, onStart, onEnd) {
+                btn.addEventListener('mousedown', (e) => { e.preventDefault(); onStart(); });
+                btn.addEventListener('mouseup', (e) => { e.preventDefault(); onEnd(); });
+                btn.addEventListener('mouseleave', (e) => { onEnd(); });
+                btn.addEventListener('touchstart', (e) => { e.preventDefault(); onStart(); }, {passive: false});
+                btn.addEventListener('touchend', (e) => { e.preventDefault(); onEnd(); }, {passive: false});
+                btn.addEventListener('touchcancel', (e) => { onEnd(); });
+            }
+
+            attachTouchButton(leftBtn, 
+                () => { keys.left = true; },
+                () => { keys.left = false; }
+            );
+            attachTouchButton(rightBtn,
+                () => { keys.right = true; },
+                () => { keys.right = false; }
+            );
+            attachTouchButton(jumpBtn,
+                () => { keys.jump = true; jumpPressed = true; },
+                () => { keys.jump = false; }
+            );
+            resetBtn.addEventListener('click', (e) => {
+                e.preventDefault();
+                initLevel();
+            });
+            resetBtn.addEventListener('touchstart', (e) => {
+                e.preventDefault();
+                initLevel();
+            }, {passive: false});
+        }
+
+        // ---- Mulai ----
+        initLevel();
+        setupControls();
+        gameLoop();
+    })();
+</script>
+</body>
+</html>
